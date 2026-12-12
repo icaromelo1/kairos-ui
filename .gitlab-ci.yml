@@ -1,0 +1,64 @@
+include:
+  - project: infra/ci
+    file: deploy.yml
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+.build:
+  image: node:22
+  interruptible: true
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
+  script:
+    - npm ci --legacy-peer-deps
+    - npx vite build --base="$BASE"
+  artifacts:
+    paths: [dist/]
+    expire_in: 1 week
+
+build:
+  extends: .build
+  variables:
+    BASE: /kairos/
+
+build-staging:
+  extends: .build
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main-refactor"
+  variables:
+    BASE: /lab/kairos/
+    VITE_API_PREFIX: /lab/kairos-api
+
+staging:
+  extends: [.staging, .publicar-site]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main-refactor"
+  needs: [build-staging]
+  environment:
+    name: staging
+    url: https://icaromelodev.com.br/lab/kairos/
+  variables:
+    SITE: lab/sites/kairos
+    SAIDA: dist
+    NGINX: lab
+
+producao:
+  extends: [.producao, .publicar-site]
+  needs: [build]
+  environment:
+    name: producao
+    url: https://icaromelodev.com.br/kairos/
+  variables:
+    SITE: kairos/site
+    SAIDA: dist
+    NGINX: kairos
